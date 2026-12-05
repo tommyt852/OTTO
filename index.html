@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OTTO</title>
-  <link rel="stylesheet" href="css/styles.css?v=cal-tab">
+  <link rel="stylesheet" href="css/styles.css?v=range-days">
 </head>
 <body>
   <div class="size-bar">
@@ -38,44 +38,62 @@
     <section id="view-records" class="view" data-view="records">
       <div class="view-head">
         <h2>Records</h2>
-        <button type="button" id="record-new">New application</button>
+        <div class="view-head-actions">
+          <button type="button" id="record-new">New application</button>
+          <button type="button" id="record-new-range">Apply for several days</button>
+        </div>
       </div>
       <form id="record-form" class="editor" hidden>
         <h3 id="record-form-title">New application</h3>
         <input type="hidden" id="record-id" value="">
         <div class="fields">
-          <label>Type
+          <label class="field-type">Type
             <select id="record-type">
               <option value="OT">OT</option>
               <option value="TO">TO</option>
             </select>
           </label>
-          <label>Staff name
+          <label class="field-staff">Staff name
             <input type="text" id="record-staff" list="staff-name-options" autocomplete="off" required>
           </label>
-          <label>Start date
+          <label class="field-start-date"><span id="record-start-date-label">Start date</span>
             <span class="date-combo">
               <input type="text" id="record-start-date" class="date-input" placeholder="DD/MM/YYYY" required>
               <input type="date" id="record-start-picker" class="date-picker" aria-label="Pick start date">
             </span>
           </label>
-          <label>Start time
+          <label class="field-start-time">Start time
             <input type="text" id="record-start-time" class="time-input" placeholder="09:30" inputmode="numeric" autocomplete="off" maxlength="5" required>
             <span class="field-error" hidden></span>
           </label>
-          <label>End date
+          <label class="field-end-date"><span id="record-end-date-label">End date</span>
             <span class="date-combo">
               <input type="text" id="record-end-date" class="date-input" placeholder="DD/MM/YYYY" required>
               <input type="date" id="record-end-picker" class="date-picker" aria-label="Pick end date">
             </span>
           </label>
-          <label>End time
+          <label class="field-end-time">End time
             <input type="text" id="record-end-time" class="time-input" placeholder="09:30" inputmode="numeric" autocomplete="off" maxlength="5" required>
             <span class="field-error" hidden></span>
           </label>
-          <label class="wide">Reason
+          <label class="wide field-reason">Reason
             <input type="text" id="record-reason" autocomplete="off" required>
           </label>
+        </div>
+        <div id="range-mode-wrap" class="range-mode">
+          <label class="check">
+            <input type="checkbox" id="record-multi-day">
+            Apply the same times to each day in this date range
+          </label>
+          <div id="range-options" hidden>
+            <label class="check">
+              <input type="checkbox" id="record-skip-weekends" checked>
+              Skip Saturday and Sunday
+            </label>
+            <p class="hint" id="range-day-hint" hidden>Uncheck a day to leave it out, for example a holiday. Weekend rows stay out while skip is on.</p>
+            <div id="range-day-list" class="range-day-list" hidden></div>
+            <p id="range-summary" class="hint" aria-live="polite"></p>
+          </div>
         </div>
         <div id="lunch-wrap" class="lunch-fields" hidden>
           <label>Lunch
@@ -93,7 +111,7 @@
             <span class="field-error" hidden></span>
           </label>
         </div>
-        <p class="hours-live">Hours (main): <strong id="record-hours">0.00</strong></p>
+        <p class="hours-live"><span id="record-hours-label">Hours (main)</span>: <strong id="record-hours">0.00</strong></p>
         <div id="colleagues-block">
           <div class="subhead">
             <h3>Colleagues</h3>
@@ -224,7 +242,7 @@
         <label>Name
           <input type="text" class="col-name" list="staff-name-options" autocomplete="off">
         </label>
-        <p class="hours-live">Hours: <strong class="col-hours">0.00</strong></p>
+        <p class="hours-live"><span class="col-hours-label">Hours</span>: <strong class="col-hours">0.00</strong></p>
         <button type="button" class="remove-colleague">Remove</button>
       </div>
       <div class="lunch-fields col-lunch-wrap" hidden>
@@ -244,7 +262,7 @@
         </label>
       </div>
       <div class="colleague-times">
-        <label>Start date
+        <label class="col-date-label">Start date
           <span class="date-combo">
             <input type="text" class="col-start-date date-input" placeholder="DD/MM/YYYY">
             <input type="date" class="col-start-picker date-picker" aria-label="Pick start date">
@@ -254,7 +272,7 @@
           <input type="text" class="col-start-time time-input" placeholder="09:30" inputmode="numeric" autocomplete="off" maxlength="5">
           <span class="field-error" hidden></span>
         </label>
-        <label>End date
+        <label class="col-date-label">End date
           <span class="date-combo">
             <input type="text" class="col-end-date date-input" placeholder="DD/MM/YYYY">
             <input type="date" class="col-end-picker date-picker" aria-label="Pick end date">
@@ -269,7 +287,7 @@
   </template>
   </div>
 
-  <script src="js/settings.js?v=cal-tab"></script>
-  <script src="js/app.js?v=cal-tab"></script>
+  <script src="js/settings.js?v=range-days"></script>
+  <script src="js/app.js?v=range-days"></script>
 </body>
 </html>

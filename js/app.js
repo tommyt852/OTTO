@@ -7,6 +7,7 @@
   };
 
   let writeOffDraft = [];
+  let rangeExcluded = {};
 
   let calendarMonth = (function () {
     const now = new Date();
@@ -31,6 +32,18 @@
     recordEndTime: document.getElementById("record-end-time"),
     recordReason: document.getElementById("record-reason"),
     recordHours: document.getElementById("record-hours"),
+    recordHoursLabel: document.getElementById("record-hours-label"),
+    recordStartDateLabel: document.getElementById("record-start-date-label"),
+    recordEndDateLabel: document.getElementById("record-end-date-label"),
+    recordMultiDay: document.getElementById("record-multi-day"),
+    recordSkipWeekends: document.getElementById("record-skip-weekends"),
+    rangeModeWrap: document.getElementById("range-mode-wrap"),
+    rangeOptions: document.getElementById("range-options"),
+    rangeDayHint: document.getElementById("range-day-hint"),
+    rangeDayList: document.getElementById("range-day-list"),
+    rangeSummary: document.getElementById("range-summary"),
+    recordSave: document.getElementById("record-save"),
+    recordNewRange: document.getElementById("record-new-range"),
     lunchWrap: document.getElementById("lunch-wrap"),
     recordLunchPreset: document.getElementById("record-lunch-preset"),
     recordLunchStart: document.getElementById("record-lunch-start"),
@@ -102,6 +115,10 @@
 
   function uid() {
     return "a-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  }
+
+  function rangeMaxDays() {
+    return typeof RANGE_MAX_DAYS === "number" && RANGE_MAX_DAYS > 0 ? RANGE_MAX_DAYS : 366;
   }
 
   function showBanner(message, kind) {
@@ -676,6 +693,17 @@
     return null;
   }
 
+  function findBatchOverlapError(records) {
+    const byPerson = collectSlotsByPerson(state.applications, null);
+    records.forEach(function (record) {
+      forEachPersonSlot(record, function (name, slot) {
+        if (!byPerson[name]) byPerson[name] = [];
+        byPerson[name].push(slot);
+      });
+    });
+    return findOverlapInSlotMap(byPerson);
+  }
+
   function findOtToOverlapError(record, skipId) {
     const byPerson = collectSlotsByPerson(state.applications, skipId);
     forEachPersonSlot(record, function (name, slot) {
@@ -1210,18 +1238,284 @@
     return el.recordType.value === "TO";
   }
 
-  function updateMainHours() {
-    const lunch = isToType()
+  function isMultiDayMode() {
+    return !el.recordId.value && el.recordMultiDay.checked;
+  }
+
+  function mainLunchFromForm() {
+    return isToType()
       ? lunchFromControls(el.recordLunchPreset, el.recordLunchStart, el.recordLunchEnd)
       : null;
-    const hours = intervalHours(
-      el.recordStartDate.value,
-      el.recordStartTime.value,
-      el.recordEndDate.value,
-      el.recordEndTime.value,
-      lunch
+  }
+
+  function mainHourSpan() {
+    const lunch = mainLunchFromForm();
+    if (isMultiDayMode()) {
+      const day = el.recordStartDate.value;
+      return {
+        startDate: day,
+        startTime: el.recordStartTime.value,
+        endDate: day,
+        endTime: el.recordEndTime.value,
+        lunch: lunch,
+      };
+    }
+    return {
+      startDate: el.recordStartDate.value,
+      startTime: el.recordStartTime.value,
+      endDate: el.recordEndDate.value,
+      endTime: el.recordEndTime.value,
+      lunch: lunch,
+    };
+  }
+
+  function repeatHoursTotal(hours, count) {
+    let total = 0;
+    for (let i = 0; i < count; i += 1) total = round2(total + hours);
+    return total;
+  }
+
+  function formatDayLabel(dt) {
+    const weekday = dt.toLocaleString("en-GB", { weekday: "short" });
+    return weekday + " " + formatDate(dt);
+  }
+
+  function readRangePlan() {
+    const startRaw = el.recordStartDate.value.trim();
+    const endRaw = el.recordEndDate.value.trim();
+    if (!startRaw || !endRaw) return { status: "incomplete" };
+    const start = normalizeDate(startRaw);
+    const end = normalizeDate(endRaw);
+    if (!isValidDate(start) || !isValidDate(end)) {
+      return {
+        status: "invalid",
+        partial: !/^\d{2}\/\d{2}\/\d{4}$/.test(start) || !/^\d{2}\/\d{2}\/\d{4}$/.test(end),
+      };
+    }
+    const startDt = parseDateTime(start, "00:00");
+    const endDt = parseDateTime(end, "00:00");
+    if (endDt < startDt) return { status: "order" };
+    const skip = el.recordSkipWeekends.checked;
+    const maxDays = rangeMaxDays();
+    const days = [];
+    for (
+      let cursor = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate());
+      cursor <= endDt;
+      cursor.setDate(cursor.getDate() + 1)
+    ) {
+      if (days.length >= maxDays) return { status: "long" };
+      const dt = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
+      const iso = toDayKey(dt);
+      const weekend = dt.getDay() === 0 || dt.getDay() === 6;
+      const skippedWeekend = skip && weekend;
+      const excluded = !skippedWeekend && !!rangeExcluded[iso];
+      days.push({
+        dt: dt,
+        iso: iso,
+        dmy: formatDate(dt),
+        label: formatDayLabel(dt),
+        weekend: weekend,
+        skippedWeekend: skippedWeekend,
+        excluded: excluded,
+        included: !skippedWeekend && !excluded,
+      });
+    }
+    return {
+      status: "ok",
+      days: days,
+      included: days.filter(function (day) { return day.included; }),
+      skipped: days.filter(function (day) { return day.skippedWeekend; }),
+      excluded: days.filter(function (day) { return day.excluded; }),
+    };
+  }
+
+  function rangeProblem(plan) {
+    if (!plan || plan.status === "incomplete") return "Enter a from date and a to date.";
+    if (plan.status === "invalid") return "Enter valid from and to dates (DD/MM/YYYY).";
+    if (plan.status === "order") return "The to date must be on or after the from date.";
+    if (plan.status === "long") {
+      return "This range is longer than " + rangeMaxDays() + " days. Shorten it and try again.";
+    }
+    if (!plan.included.length) {
+      if (plan.skipped.length && plan.excluded.length) {
+        return "No days left to save. Saturday and Sunday are skipped, and every other day in the range is excluded.";
+      }
+      if (plan.skipped.length) {
+        return "No days left to save. Saturday and Sunday in this range are skipped.";
+      }
+      return "No days left to save. Every day in this range is excluded.";
+    }
+    return "";
+  }
+
+  function joinDayLabels(days) {
+    if (days.length <= 6) {
+      return days.map(function (day) { return day.label; }).join(", ");
+    }
+    return String(days.length) + " days";
+  }
+
+  function rangeSuccessText(plan, saved) {
+    const n = plan.included.length;
+    let text =
+      (saved ? "Saved " : "Will save ") +
+      n +
+      " separate " +
+      (n === 1 ? "application" : "applications") +
+      ", one per day.";
+    if (plan.skipped.length) {
+      text += " Weekends skipped: " + joinDayLabels(plan.skipped) + ".";
+    }
+    if (plan.excluded.length) {
+      text += " Excluded: " + joinDayLabels(plan.excluded) + ".";
+    }
+    if (!saved) {
+      const span = mainHourSpan();
+      const hours = intervalHours(span.startDate, span.startTime, span.endDate, span.endTime, span.lunch);
+      if (hours != null) {
+        text +=
+          " Main person: " +
+          formatHours(hours) +
+          " hours each day (" +
+          formatHours(repeatHoursTotal(hours, n)) +
+          " hours in total).";
+      }
+    }
+    return text;
+  }
+
+  function rangeDayRow(day) {
+    if (day.skippedWeekend) {
+      return (
+        "<div class=\"range-day-skipped\"><span>" +
+        escapeHtml(day.label) +
+        "</span><span>Weekend, skipped</span></div>"
+      );
+    }
+    return (
+      "<label class=\"check range-day" +
+      (day.excluded ? " is-excluded" : "") +
+      "\">" +
+      "<input type=\"checkbox\" data-range-day=\"" +
+      escapeHtml(day.iso) +
+      "\"" +
+      (day.included ? " checked" : "") +
+      "> <span>" +
+      escapeHtml(day.label) +
+      "</span></label>"
     );
+  }
+
+  function updateRangeSummary() {
+    if (!isMultiDayMode()) return;
+    const plan = readRangePlan();
+    const problem = rangeProblem(plan);
+    let text = "";
+    let isError = false;
+    if (plan.status === "incomplete") {
+      text = "Enter a from date and a to date. Each ticked day is saved as its own application.";
+    } else if (plan.status === "invalid" && plan.partial) {
+      text = "Dates use DD/MM/YYYY.";
+    } else if (problem) {
+      text = problem;
+      isError = true;
+    } else {
+      text = rangeSuccessText(plan, false);
+    }
+    el.rangeSummary.textContent = text;
+    el.rangeSummary.classList.toggle("is-error", isError);
+    const count = plan.status === "ok" ? plan.included.length : 0;
+    el.recordSave.textContent = count === 1 ? "Save 1 day" : count > 1 ? "Save " + count + " days" : "Save";
+  }
+
+  function renderRangeDays() {
+    if (!isMultiDayMode()) {
+      el.rangeDayList.innerHTML = "";
+      el.rangeDayList.hidden = true;
+      el.rangeDayHint.hidden = true;
+      el.rangeSummary.textContent = "";
+      el.rangeSummary.classList.remove("is-error");
+      el.recordSave.textContent = "Save";
+      return;
+    }
+    const plan = readRangePlan();
+    if (plan.status !== "ok") {
+      el.rangeDayList.innerHTML = "";
+      el.rangeDayList.hidden = true;
+      el.rangeDayHint.hidden = true;
+    } else {
+      el.rangeDayHint.hidden = false;
+      el.rangeDayList.hidden = false;
+      el.rangeDayList.innerHTML = plan.days.map(rangeDayRow).join("");
+    }
+    updateRangeSummary();
+  }
+
+  function syncColleagueHourLabels() {
+    const text = isMultiDayMode() ? "Hours each day" : "Hours";
+    el.colleagueRows.querySelectorAll(".col-hours-label").forEach(function (node) {
+      node.textContent = text;
+    });
+  }
+
+  function syncRangeMode() {
+    const editing = !!el.recordId.value;
+    el.rangeModeWrap.hidden = editing;
+    if (editing) el.recordMultiDay.checked = false;
+    const multi = isMultiDayMode();
+    el.recordForm.classList.toggle("is-multi-day", multi);
+    el.rangeOptions.hidden = !multi;
+    el.recordStartDateLabel.textContent = multi ? "From date" : "Start date";
+    el.recordEndDateLabel.textContent = multi ? "To date" : "End date";
+    el.recordHoursLabel.textContent = multi ? "Hours each day (main)" : "Hours (main)";
+    if (!editing) {
+      el.recordFormTitle.textContent = multi ? "New applications" : "New application";
+    }
+    syncColleagueHourLabels();
+    toggleColleagueBlock();
+    renderRangeDays();
+  }
+
+  function omitEmptyLunch(record) {
+    if (!record.lunch) delete record.lunch;
+    record.colleagues.forEach(function (colleague) {
+      if (!colleague.lunch) delete colleague.lunch;
+    });
+    return record;
+  }
+
+  function buildDailyRecord(day, input, index) {
+    return {
+      id: uid() + "-" + index,
+      type: input.type,
+      startDate: day.dmy,
+      startTime: input.startTime,
+      endDate: day.dmy,
+      endTime: input.endTime,
+      staffName: input.staffName,
+      reason: input.reason,
+      lunch: input.type === "TO" ? input.lunch : null,
+      colleagues: input.colleagues.map(function (colleague) {
+        return {
+          staffName: colleague.staffName,
+          startDate: day.dmy,
+          startTime: colleague.startTime,
+          endDate: day.dmy,
+          endTime: colleague.endTime,
+          lunch: input.type === "TO" ? colleague.lunch || null : null,
+        };
+      }),
+    };
+  }
+
+  function updateMainHours() {
+    const span = mainHourSpan();
+    const hours = intervalHours(span.startDate, span.startTime, span.endDate, span.endTime, span.lunch);
     el.recordHours.textContent = hours == null ? "—" : formatHours(hours);
+    if (isMultiDayMode()) {
+      el.colleagueRows.querySelectorAll(".colleague-row").forEach(updateColleagueHours);
+      updateRangeSummary();
+    }
   }
 
   function updateColleagueHours(row) {
@@ -1232,10 +1526,16 @@
           row.querySelector(".col-lunch-end")
         )
       : null;
+    let date1 = row.querySelector(".col-start-date").value;
+    let date2 = row.querySelector(".col-end-date").value;
+    if (isMultiDayMode()) {
+      date1 = el.recordStartDate.value;
+      date2 = el.recordStartDate.value;
+    }
     const hours = intervalHours(
-      row.querySelector(".col-start-date").value,
+      date1,
       row.querySelector(".col-start-time").value,
-      row.querySelector(".col-end-date").value,
+      date2,
       row.querySelector(".col-end-time").value,
       lunch
     );
@@ -1329,8 +1629,9 @@
       staffName: "",
       startDate: el.recordStartDate.value,
       startTime: el.recordStartTime.value,
-      endDate: el.recordEndDate.value,
+      endDate: isMultiDayMode() ? el.recordStartDate.value : el.recordEndDate.value,
       endTime: el.recordEndTime.value,
+      lunch: isMultiDayMode() && isToType() ? mainLunchFromForm() : null,
     };
     node.querySelector(".col-name").value = values.staffName || "";
     node.querySelector(".col-start-date").value = values.startDate || "";
@@ -1355,6 +1656,7 @@
       }
     );
     el.colleagueRows.appendChild(node);
+    syncColleagueHourLabels();
     toggleColleagueBlock();
   }
 
@@ -1389,9 +1691,15 @@
     const to = isToType();
     el.lunchWrap.hidden = !to;
     toggleReasonList();
-    el.colleaguesHint.textContent = to
-      ? "New rows copy the main start and end. Each person can set a lunch slot to exclude."
-      : "New rows copy the main start and end.";
+    if (isMultiDayMode()) {
+      el.colleaguesHint.textContent = to
+        ? "Each person uses these times and lunch on every included day."
+        : "Each person uses these times on every included day.";
+    } else {
+      el.colleaguesHint.textContent = to
+        ? "New rows copy the main start and end. Each person can set a lunch slot to exclude."
+        : "New rows copy the main start and end.";
+    }
     el.colleagueRows.querySelectorAll(".col-lunch-wrap").forEach(function (wrap) {
       wrap.hidden = !to;
     });
@@ -1410,6 +1718,7 @@
   }
 
   function resetRecordForm() {
+    rangeExcluded = {};
     el.recordForm.reset();
     el.recordId.value = "";
     el.colleagueRows.innerHTML = "";
@@ -1417,7 +1726,6 @@
     el.recordStartDate.dataset.lastStart = "";
     setDateCombo(el.recordStartDate, el.recordStartPicker, "");
     setDateCombo(el.recordEndDate, el.recordEndPicker, "");
-    el.recordFormTitle.textContent = "New application";
     setLunchControls(
       el.recordLunchPreset,
       el.recordLunchStart,
@@ -1425,11 +1733,11 @@
       el.lunchWrap.querySelectorAll(".lunch-custom"),
       null
     );
-    toggleColleagueBlock();
-    updateMainHours();
+    syncRangeMode();
   }
 
   function fillRecordForm(app) {
+    rangeExcluded = {};
     el.recordId.value = app.id;
     el.recordType.value = app.type;
     el.recordStaff.value = app.staffName;
@@ -1450,8 +1758,7 @@
     (app.colleagues || []).forEach(function (c) {
       addColleagueRow(c);
     });
-    toggleColleagueBlock();
-    updateMainHours();
+    syncRangeMode();
     showRecordEditor("Edit application");
   }
 
@@ -2063,6 +2370,10 @@
         }
       }
     }
+    if (isMultiDayMode()) {
+      saveDailyRange(input);
+      return;
+    }
     const err = validateApplicationInput(input, isNew, previous);
     if (err) {
       showBanner(err, "err");
@@ -2089,10 +2400,7 @@
         };
       }),
     };
-    if (!record.lunch) delete record.lunch;
-    record.colleagues.forEach(function (c) {
-      if (!c.lunch) delete c.lunch;
-    });
+    omitEmptyLunch(record);
     applicationNames(record).forEach(ensureStaff);
     if (isNew) state.applications.push(record);
     else {
@@ -2105,6 +2413,42 @@
     hideRecordEditor();
     refresh();
     showBanner(isNew ? "Application saved." : "Application updated.", "ok");
+  }
+
+  function saveDailyRange(input) {
+    const plan = readRangePlan();
+    const problem = rangeProblem(plan);
+    if (plan.status !== "ok" || problem) {
+      showBanner(problem || "Enter a from date and a to date.", "err");
+      el.rangeSummary.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const pending = [];
+    for (let i = 0; i < plan.included.length; i += 1) {
+      const day = plan.included[i];
+      const record = buildDailyRecord(day, input, i);
+      const err = validateApplicationInput(record, true, null);
+      if (err) {
+        const daySpecific = /overlap|end must be after|date or time/i.test(err);
+        showBanner(daySpecific ? day.label + ": " + err : err, "err");
+        return;
+      }
+      pending.push(record);
+    }
+    const overlap = findBatchOverlapError(pending);
+    if (overlap) {
+      showBanner(overlap, "err");
+      return;
+    }
+    pending.forEach(function (record) {
+      omitEmptyLunch(record);
+      applicationNames(record).forEach(ensureStaff);
+      state.applications.push(record);
+    });
+    resetRecordForm();
+    hideRecordEditor();
+    refresh();
+    showBanner(rangeSuccessText(plan, true), "ok");
   }
 
   function saveStaff(event) {
@@ -2185,12 +2529,42 @@
   el.recordStartDate.addEventListener("input", function () {
     defaultEndDate(el.recordStartDate, el.recordEndDate, el.recordEndPicker);
     updateMainHours();
+    renderRangeDays();
   });
-  [el.recordStartTime, el.recordEndDate, el.recordEndTime].forEach(function (input) {
+  el.recordEndDate.addEventListener("input", function () {
+    updateMainHours();
+    renderRangeDays();
+  });
+  [el.recordStartTime, el.recordEndTime].forEach(function (input) {
     input.addEventListener("input", updateMainHours);
   });
 
   el.recordType.addEventListener("change", toggleColleagueBlock);
+  el.recordMultiDay.addEventListener("change", function () {
+    const endValue = el.recordMultiDay.checked ? el.recordStartDate.value : el.recordEndDate.value;
+    el.colleagueRows.querySelectorAll(".colleague-row").forEach(function (row) {
+      setDateCombo(
+        row.querySelector(".col-start-date"),
+        row.querySelector(".col-start-picker"),
+        el.recordStartDate.value
+      );
+      setDateCombo(row.querySelector(".col-end-date"), row.querySelector(".col-end-picker"), endValue);
+      updateColleagueHours(row);
+    });
+    syncRangeMode();
+  });
+  el.recordSkipWeekends.addEventListener("change", renderRangeDays);
+  el.rangeDayList.addEventListener("change", function (event) {
+    const input = event.target;
+    if (!input || !input.getAttribute) return;
+    const iso = input.getAttribute("data-range-day");
+    if (!iso) return;
+    if (input.checked) delete rangeExcluded[iso];
+    else rangeExcluded[iso] = true;
+    const row = input.closest(".range-day");
+    if (row) row.classList.toggle("is-excluded", !input.checked);
+    updateRangeSummary();
+  });
 
   el.addColleague.addEventListener("click", function () {
     addColleagueRow();
@@ -2210,11 +2584,22 @@
     renderRecords();
   });
 
-  el.recordNew.addEventListener("click", function () {
+  function openRecordForm(asRange) {
     clearBanner();
     resetRecordForm();
-    showRecordEditor("New application");
+    if (asRange) {
+      el.recordMultiDay.checked = true;
+      syncRangeMode();
+    }
+    showRecordEditor(asRange ? "New applications" : "New application");
     el.recordStaff.focus();
+  }
+
+  el.recordNew.addEventListener("click", function () {
+    openRecordForm(false);
+  });
+  el.recordNewRange.addEventListener("click", function () {
+    openRecordForm(true);
   });
 
   el.recordForm.addEventListener("submit", saveRecord);
@@ -2406,10 +2791,9 @@
   bindLunchFields(el.recordLunchPreset, el.recordLunchStart, el.recordLunchEnd, updateMainHours);
 
   showView("records");
-  toggleColleagueBlock();
+  syncRangeMode();
   resetStaffForm();
   el.recordStartDate.dataset.lastStart = "";
   refresh();
-  updateMainHours();
   applyPageZoom();
 })();
