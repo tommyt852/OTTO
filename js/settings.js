@@ -6,6 +6,9 @@ var PAGE_ZOOM_MIN = 70;
 var PAGE_ZOOM_MAX = 200;
 var PAGE_ZOOM_STEP = 10;
 
+// Inclusive cap for "Apply for several days" (from date through to date).
+var RANGE_MAX_DAYS = 366;
+
 // Lunch slots offered on TO (plus Custom). Stored as { start, end } in JSON.
 var LUNCH_PRESETS = [
   { start: "12:45", end: "14:00" },

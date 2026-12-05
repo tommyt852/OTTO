@@ -206,3 +206,7 @@ Build **M1 → M7** in order. Do not start a milestone until the previous one me
 The app is usable: enter mail-based OT/TO, manage staff, export data, import it next session, run monthly reports.
 
 Further work is out of scope until the design says so (print, extra screens, browser save, mail import, and the rest of the README out-of-scope list).
+
+## Several days at once
+
+**Apply for several days** saves one normal application per included day. Saturday and Sunday are skipped by default, and any listed day can be unchecked. Each stored record uses that day’s date as both start and end, with the same times, lunch, reason, staff, and colleagues, so the calendar, balances, and monthly report count them like any other one-day application. A single overnight application is unchanged: leave the range option off and it stays one record. A range with no included days is not saved.

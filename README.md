@@ -48,9 +48,23 @@ On **TO** only, the main person and each colleague can exclude a **lunch slot**.
 
 The whole application (main person + colleagues) is still **one record**. Delete removes all of it.
 
+### Several days at once
+
+A new application can cover each day in a date range without typing them one by one. Use **Apply for several days**, or check **Apply the same times to each day in this date range** on a new application.
+
+- **From** and **to** are inclusive. Start time, end time, and lunch are the same on every included day, and the end time must be later that same day.
+- Saturday and Sunday are skipped by default. Turn **Skip Saturday and Sunday** off to include them.
+- The form lists every day in the range before save. Uncheck a day to leave it out (for example a holiday). Skipped weekends are shown and are not saved.
+- If no day remains, nothing is saved and the form says why.
+- Save writes **one application per included day**. Each record uses that day’s date as both start and end, with the same type, staff, reason, times, lunch, and colleagues. Hours, the calendar, balances, and filters then treat each day like any other one-day application.
+- Editing or deleting one of those days does not change the others.
+- An overnight shift is still one application: leave the range option off and set the end date yourself. Saving a range does not split a record that is already stored.
+
+The inclusive length of a range is capped by `RANGE_MAX_DAYS` in `js/settings.js` (366).
+
 ### Month-crossing applications
 
-Do **not** split storage. One application stays one record.
+Do **not** split storage. One application stays one record. A date range saved from **Apply for several days** is different: it is stored as one record per day from the start.
 
 When a monthly report is generated, hours that fall in that month are clipped to the month. A span from 31 Mar 22:00 to 1 Apr 02:00 reports as:
 
@@ -171,6 +185,7 @@ Typical flow: import data → work → export data.
 - All required application fields must be filled.
 - Dates are `DD/MM/YYYY`. Type them or pick from the calendar. End date defaults to the start date and can be changed.
 - End date/time must be after start date/time (main person and each colleague).
+- A several-day range needs a to date on or after the from date, at most 366 days, and at least one included day. Each included day is checked like a one-day application. Excluded days and skipped weekends are not stored.
 - OT and TO must not overlap for the same person (including OT as a colleague). Touching at an endpoint is allowed. Overlap is rejected on create, edit, and import.
 - Staff name and colleague names: non-empty after trim; must not match a deactivated staff name on **new** records.
 - Duplicate colleague names on the same OT are not allowed. The main person must not also appear as a colleague.
@@ -187,5 +202,5 @@ Typical flow: import data → work → export data.
 - Login, multiple users, roles, approvals
 - Browser storage (localStorage, etc.)
 - Extra screens (print layout, settings, dashboards)
-- Splitting an application into multiple stored records
+- Splitting one saved overnight application into separate day records
 - Backend or database
